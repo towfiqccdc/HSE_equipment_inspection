@@ -607,10 +607,12 @@ async function reportPhoto(url) {
 async function buildReport(ins, urls, rl, onProgress) {
   const cacheKey = ins.id + ':' + rl;
   if (S.reports[cacheKey]) return S.reports[cacheKey];
-  const paths = [...new Set([...(ins.items || []).flatMap(i => i.files || []), ...(ins.others || []).flatMap(o => o.files || [])].filter(p => !isVideo(p) && urls[p]))];
+  const DOCK = ['crane_docs', 'driver_docs', 'forklift_docs', 'operator_docs'];
+  const paths = [...new Set([...(ins.items || []).filter(i => !DOCK.includes(i.key)).flatMap(i => i.files || []), ...(ins.others || []).flatMap(o => o.files || [])].filter(p => !isVideo(p) && urls[p]))];
   const photos = {}; let n = 0;
   await pool(paths, 4, async p => { try { photos[p] = await reportPhoto(urls[p]); } catch (e) { /* the report notes the missing photo */ } n++; if (onProgress) onProgress(n, paths.length); });
-  const doc = HSEReport.makeDoc(ins, { lang: rl, photos });
+  let logo = null; try { logo = new Uint8Array(await (await fetch('logo.png?v=15')).arrayBuffer()); } catch (e) { /* the report still works without the logo */ }
+  const doc = HSEReport.makeDoc(ins, { lang: rl, photos, logo });
   const blob = await docx.Packer.toBlob(doc);
   const safe = String(machineName(ins)).replace(/[^\w\-]+/g, '_').slice(0, 40);
   const res = { blob, name: `Inspection-${safe}-${ins.inspected_on}.docx` };

@@ -74,7 +74,9 @@
     const gap = (n) => para([run('')], { spacing: { before: 0, after: n || 120 } });
     const h2 = text => para([run(text, { bold: true, size: 28, color: STEEL })], { spacing: { before: 280, after: 100 }, keepNext: true, border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: ORANGE, space: 3 } } });
 
-    const items = Array.isArray(ins.items) ? ins.items : [];
+    // vehicle and driver documents are checked on site but do not go into the official report
+    const DOC_KEYS = ['crane_docs', 'driver_docs', 'forklift_docs', 'operator_docs'];
+    const items = (Array.isArray(ins.items) ? ins.items : []).filter(it => !DOC_KEYS.includes(it.key));
     const others = Array.isArray(ins.others) ? ins.others : [];
     const count = k => items.filter(i => i.sev === k).length + others.filter(o => o.sev === k).length;
     const sevChip = (sev, size) => {
@@ -85,7 +87,14 @@
     /* ---- title block ---- */
     const typeName = R.type[ins.equipment_type] || ins.equipment_type;
     const mname = [ins.brand, ins.model].filter(Boolean).join(' ') || ins.tag || typeName;
-    const titleBlock = table([row([cell([
+    const textCell = cell([
+      para([run(R.header, { bold: true, color: 'F2A65A', size: 22 })], { spacing: { after: 40 } }),
+      para([run(R.title, { bold: true, color: 'FFFFFF', size: 52 })], { spacing: { after: 60 } }),
+      para([run(`${typeName}  ·  ${mname}`, { color: 'DDE3E8', size: 30 })])
+    ], { width: { size: W - 2100, type: WidthType.DXA }, shading: shade(STEEL), borders: noBorders, verticalAlign: VerticalAlign.CENTER, margins: { top: 260, bottom: 260, left: 300, right: 200 } });
+    const logoCell = cell([para(opts.logo ? [new ImageRun({ data: opts.logo, transformation: { width: 84, height: 80 }, type: 'png' })] : [run('', { size: 4 })], { alignment: AlignmentType.CENTER })],
+      { width: { size: 2100, type: WidthType.DXA }, shading: shade(STEEL), borders: noBorders, verticalAlign: VerticalAlign.CENTER, margins: { top: 200, bottom: 200, left: 100, right: 300 } });
+    const titleBlock = opts.logo ? table([row([textCell, logoCell])], [W - 2100, 2100]) : table([row([cell([
       para([run(R.header, { bold: true, color: 'F2A65A', size: 22 })], { spacing: { after: 40 } }),
       para([run(R.title, { bold: true, color: 'FFFFFF', size: 52 })], { spacing: { after: 60 } }),
       para([run(`${typeName}  ·  ${mname}`, { color: 'DDE3E8', size: 30 })])
