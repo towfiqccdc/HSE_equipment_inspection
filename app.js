@@ -789,8 +789,10 @@ async function start() {
     $('#root').innerHTML = '<div class="authwrap single"><section class="authcard"><p>…</p></section></div>';
     const r = await testSignIn(i < testUsers().length ? i : 0);
     if (r === true) return;               // onAuthStateChange will call start() again
-    S.testFailed = true;
-    renderAuth('signin', String(r));
+    // Testing mode has no login page: show a retry card and keep trying.
+    $('#root').innerHTML = `<div class="authwrap single"><section class="authcard"><h3>${esc(T('test.offline'))}</h3><p class="muted">${esc(T('test.offline_sub'))}</p><button class="btn primary" id="t-retry">${esc(T('test.retry'))}</button></section></div>`;
+    const again = () => { clearTimeout(S.retryT); start(); };
+    $('#t-retry').onclick = again; S.retryT = setTimeout(again, 8000);
     return;
   }
   if (!S.session) { renderAuth(); return; }
