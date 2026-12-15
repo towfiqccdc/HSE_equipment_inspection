@@ -13,6 +13,7 @@
       verdict_sub: { accept: 'Cleared to work on the rig.', conditions: 'May work only after the conditions below are met.', reject: 'Not allowed to work on the rig.' },
       sev: { ok: 'OK', minor: 'Minor', major: 'Major', critical: 'Critical', na: 'N/A' },
       d: { type: 'Equipment type', brand: 'Brand', model: 'Model', capacity: 'Capacity', location: 'Location', date: 'Inspection date', inspector: 'Inspector', cert: 'Certificate expiry' },
+      kind_new: 'New machine', kind_periodic: 'Weekly check',
       h_decision: 'Decision', decision_sub: 'To be completed by the HSE Department and the Operations Department after they receive this report. The inspector does not decide.', opt: { accept: 'Accepted', conditions: 'Accepted with conditions', reject: 'Rejected' }, opt_sub: { accept: 'Cleared to work on the rig.', conditions: 'May work only after the conditions below are met.', reject: 'Not allowed to work on the rig.' }, conds_blank: 'Conditions (if any)', hse_dept: 'HSE Department', ops_dept: 'Operations Department', crit_note: 'This report contains critical findings.',
       cert_none: 'Not recorded', cert_expired: 'Expired {n} days ago', cert_left: '{n} days left',
       h_summary: 'Summary of findings', h_action: 'Findings that need action', h_cond: 'Conditions before use', h_comment: 'Inspector\'s comment',
@@ -103,7 +104,7 @@
       cell([para([run(v || '—', { bold: true, size: 21, color: color || '18222B' })])], { width: { size: 3253, type: WidthType.DXA } })
     ];
     const details = table([
-      row([...dpair(R.d.type, typeName), ...dpair(R.d.brand, ins.brand)]),
+      row([...dpair(R.d.type, typeName + '  ·  ' + (ins.check_kind === 'periodic' ? R.kind_periodic : R.kind_new)), ...dpair(R.d.brand, ins.brand)]),
       row([...dpair(R.d.model, ins.model), ...dpair(R.d.capacity, ins.capacity)]),
       row([...dpair(R.d.location, ins.location), ...dpair(R.d.date, fmtDate(ins.inspected_on))]),
       row([...dpair(R.d.inspector, ins.inspector_name), ...dpair(R.d.cert, certTxt, certColor)])

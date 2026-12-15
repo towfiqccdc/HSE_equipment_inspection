@@ -336,14 +336,14 @@ VIEWS.list = async (_, tok) => {
 /* ---------- new inspection ---------- */
 const SEVS = ['ok', 'minor', 'major', 'critical', 'na'];
 function newDraft() {
-  return { id: uuid(), type: 'crane', d: { brand: '', model: '', capacity: '', location: '', date: todayISO(), cert: '', inspector: (S.profile && S.profile.full_name) || '' }, items: {}, others: [], comment: '', uploaded: {} };
+  return { id: uuid(), type: 'crane', kind: 'new', d: { brand: '', model: '', capacity: '', location: '', date: todayISO(), cert: '', inspector: (S.profile && S.profile.full_name) || '' }, items: {}, others: [], comment: '', uploaded: {} };
 }
 async function loadDraft() {
   if (S.draft && S.draft.uid === S.uid) return S.draft;
   const saved = await draftGet(draftKey());
   const dr = newDraft();
   if (saved) {
-    dr.id = saved.draftId || dr.id; dr.type = saved.type || 'crane'; dr.d = { ...dr.d, ...(saved.d || {}) };
+    dr.id = saved.draftId || dr.id; dr.type = saved.type || 'crane'; dr.kind = saved.kind || 'new'; dr.d = { ...dr.d, ...(saved.d || {}) };
     dr.comment = saved.comment || ''; dr.uploaded = saved.uploaded || {};
     Object.entries(saved.items || {}).forEach(([k, it]) => { dr.items[k] = { sev: it.sev || '', note: it.note || '', reading: it.reading || '', files: (it.files || []).map(withUrl) }; });
     dr.others = (saved.others || []).map(o => ({ id: o.id, sev: o.sev || 'minor', note: o.note || '', files: (o.files || []).map(withUrl) }));
@@ -356,9 +356,10 @@ VIEWS.new = async (_, tok) => {
   const cl = await loadChecklist();
   const dr = await loadDraft();
   const key = draftKey();
-  const listFor = () => cl.filter(c => c.equipment_type === dr.type);
+  const listFor = () => cl.filter(c => c.equipment_type === dr.type && (dr.kind === 'new' || !c.first_only));
+  let prev = []; try { const seen = new Set(); prev = (await q(sb.from('inspections').select('equipment_type,brand,model,capacity,location,cert_expiry').order('created_at', { ascending: false }).limit(60))).filter(r => { const k = [r.equipment_type, r.brand, r.model, r.capacity, r.location].join('|'); if (seen.has(k)) return false; seen.add(k); return true; }); } catch (e) { /* the list is only a shortcut */ }
   const slot = k => k.startsWith('o_') ? dr.others.find(o => 'o_' + o.id === k) : (dr.items[k] ||= { sev: '', note: '', reading: '', files: [] });
-  const snapshot = () => ({ draftId: dr.id, type: dr.type, d: dr.d, comment: dr.comment, uploaded: dr.uploaded,
+  const snapshot = () => ({ draftId: dr.id, type: dr.type, kind: dr.kind, d: dr.d, comment: dr.comment, uploaded: dr.uploaded,
     items: Object.fromEntries(Object.entries(dr.items).map(([k, it]) => [k, { sev: it.sev, note: it.note, reading: it.reading, files: it.files.map(plain) }])),
     others: dr.others.map(o => ({ id: o.id, sev: o.sev, note: o.note, files: o.files.map(plain) })) });
   const save = async () => {
@@ -413,6 +414,9 @@ VIEWS.new = async (_, tok) => {
       ${dr.restored ? `<div class="alert ok">${esc(T('draft.restored'))}</div>` : ''}
       <section class="panel"><h3>${esc(T('new.details'))}</h3>
         <div class="seg" role="radiogroup" aria-label="${esc(T('new.type'))}">${['crane', 'forklift'].map(t => `<label><input type="radio" name="n-type" value="${t}" ${dr.type === t ? 'checked' : ''}><span>${esc(T('type.' + t))}</span></label>`).join('')}</div>
+        <div class="seg kindseg" role="radiogroup" aria-label="${esc(T('kind.label'))}">${['new', 'periodic'].map(k => `<label><input type="radio" name="n-kind" value="${k}" ${dr.kind === k ? 'checked' : ''}><span>${esc(T('kind.' + k))}</span></label>`).join('')}</div>
+        <p class="hint">${esc(T('kind.' + dr.kind + '_hint'))}</p>
+        ${prev.length ? `<label class="field"><span>${esc(T('kind.same'))}</span><select id="n-prev"><option value="">—</option>${prev.map((r, i) => `<option value="${i}">${esc(T('type.' + r.equipment_type))}: ${esc([r.brand, r.model, r.capacity, r.location].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>` : ''}
         <div class="fgrid">
           ${f('d-brand', T('new.brand'), dr.d.brand, 'required')}${f('d-model', T('new.model'), dr.d.model)}
           ${f('d-capacity', T('new.capacity'), dr.d.capacity)}${f('d-location', T('new.location'), dr.d.location)}
@@ -528,7 +532,7 @@ VIEWS.new = async (_, tok) => {
         dr.uploaded[j.f.id] = j.path; done++; prog(); await draftPut(key, snapshot());
       });
       const paths = k => slot(k).files.map(f => dr.uploaded[f.id]);
-      const payload = { id: dr.id, type: dr.type, brand: dr.d.brand.trim(), model: dr.d.model.trim(), capacity: dr.d.capacity.trim(), location: dr.d.location.trim(), inspected_on: dr.d.date || todayISO(), cert_expiry: dr.d.cert || null,
+      const payload = { id: dr.id, type: dr.type, check_kind: dr.kind, brand: dr.d.brand.trim(), model: dr.d.model.trim(), capacity: dr.d.capacity.trim(), location: dr.d.location.trim(), inspected_on: dr.d.date || todayISO(), cert_expiry: dr.d.cert || null,
         inspector: dr.d.inspector.trim(), comment: dr.comment.trim(),
         items: list.map(c => { const it = slot(c.key); return { key: c.key, sev: it.sev, note: it.note.trim(), reading: (it.reading || '').trim(), files: paths(c.key) }; }),
         others: dr.others.filter(o => o.note.trim()).map(o => ({ sev: o.sev, note: o.note.trim(), files: paths('o_' + o.id) })) };
@@ -553,6 +557,8 @@ VIEWS.new = async (_, tok) => {
   form.addEventListener('change', async e => {
     const t = e.target;
     if (t.name === 'n-type') { dr.type = t.value; drawForm(); save(); }
+    else if (t.name === 'n-kind') { dr.kind = t.value; drawForm(); save(); }
+    else if (t.id === 'n-prev') { const r = prev[Number(t.value)]; if (r) { dr.type = r.equipment_type; dr.kind = 'periodic'; Object.assign(dr.d, { brand: r.brand || '', model: r.model || '', capacity: r.capacity || '', location: r.location || '', cert: r.cert_expiry || dr.d.cert }); drawForm(); save(); } }
     else if (t.dataset.sevr) { slot(t.dataset.sevr).sev = t.value; drawResultIfNeeded(); bar(); save(); }
     else if (t.dataset.pick) {
       const k = t.dataset.pick, it = slot(k), picked = [...t.files], fromCam = !!t.dataset.cam; t.value = '';
@@ -624,7 +630,7 @@ VIEWS.inspection = async (id, tok) => {
   const c = countSev(ins);
   const certDays = ins.cert_expiry ? Math.round((new Date(ins.cert_expiry + 'T00:00:00') - new Date(ins.inspected_on + 'T00:00:00')) / 86400000) : null;
   const certTxt = ins.cert_expiry ? `${fmtDate(ins.cert_expiry)}${certDays < 0 ? ` <b class="bad">${esc(T('cert.expired', { n: -certDays }))}</b>` : ` <span class="muted">${esc(T('cert.left', { n: certDays }))}</span>`}` : `<span class="muted">${esc(T('cert.none'))}</span>`;
-  const facts = [[T('new.type'), T('type.' + ins.equipment_type)], [T('new.brand'), ins.brand], [T('new.model'), ins.model], [T('new.capacity'), ins.capacity], [T('new.location'), ins.location], [T('new.date'), fmtDate(ins.inspected_on)], [T('new.inspector'), ins.inspector_name], [T('new.cert'), null]];
+  const facts = [[T('new.type'), T('type.' + ins.equipment_type) + ' · ' + T('kind.' + (ins.check_kind || 'new'))], [T('new.brand'), ins.brand], [T('new.model'), ins.model], [T('new.capacity'), ins.capacity], [T('new.location'), ins.location], [T('new.date'), fmtDate(ins.inspected_on)], [T('new.inspector'), ins.inspector_name], [T('new.cert'), null]];
   const factsHtml = facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v === null ? certTxt : esc(v || '—')}</dd></div>`).join('');
   let last = null;
   const itemsHtml = items.map((i, n) => {
@@ -691,7 +697,7 @@ VIEWS.admin = async (_, tok) => {
     rows.filter(r => r.equipment_type === type).forEach(r => {
       let g = secs[secs.length - 1];
       if (!g || g.en !== (r.section_en || '')) { g = { en: r.section_en || '', zh: r.section_zh || '', items: [] }; secs.push(g); }
-      g.items.push({ key: r.key, label_en: r.label_en, label_zh: r.label_zh, hint_en: r.hint_en || '', hint_zh: r.hint_zh || '', reading_label_en: r.reading_label_en || '', reading_label_zh: r.reading_label_zh || '', reading_unit: r.reading_unit || '', active: r.active });
+      g.items.push({ key: r.key, label_en: r.label_en, label_zh: r.label_zh, hint_en: r.hint_en || '', hint_zh: r.hint_zh || '', reading_label_en: r.reading_label_en || '', reading_label_zh: r.reading_label_zh || '', reading_unit: r.reading_unit || '', active: r.active, first_only: !!r.first_only });
     });
     return secs;
   };
@@ -717,6 +723,7 @@ VIEWS.admin = async (_, tok) => {
               <div class="amore">${inp('a-hint', 'hint_en', it.hint_en, T('admin.hint_en'))}${inp('a-hint', 'hint_zh', it.hint_zh, T('admin.hint_zh'))}
               ${inp('a-hint', 'reading_label_en', it.reading_label_en, T('admin.read_en'))}${inp('a-hint', 'reading_label_zh', it.reading_label_zh, T('admin.read_zh'))}${inp('a-unit', 'reading_unit', it.reading_unit, T('admin.unit'))}</div></details></div>
           <div class="acon"><label class="chk"><input type="checkbox" data-f="active" ${it.active ? 'checked' : ''}><span>${esc(T('admin.show'))}</span></label>
+            <label class="chk"><input type="checkbox" data-f="first_only" ${it.first_only ? 'checked' : ''}><span>${esc(T('admin.first_only'))}</span></label>
             <div class="amove"><button type="button" class="btn sm" data-act="up" aria-label="${esc(T('admin.up'))}">▲</button><button type="button" class="btn sm" data-act="down" aria-label="${esc(T('admin.down'))}">▼</button><button type="button" class="btn ghost sm bad" data-act="del" aria-label="${esc(T('common.remove'))}">×</button></div></div>
         </div>`; }).join('')}
         <button type="button" class="btn sm addrow" data-act="add" data-s="${si}">+ ${esc(T('admin.add_item'))}</button>
@@ -746,7 +753,7 @@ VIEWS.admin = async (_, tok) => {
   body.addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const act = b.dataset.act, sec = b.closest('[data-s]'), si = sec ? Number(sec.dataset.s) : -1, row = b.closest('.arow'), ii = row ? Number(row.dataset.i) : -1, m = M();
-    if (act === 'add') { m[si].items.push({ key: null, label_en: '', label_zh: '', hint_en: '', hint_zh: '', reading_label_en: '', reading_label_zh: '', reading_unit: '', active: true }); mark(); draw(); const els = $$(`.asec[data-s="${si}"] .arow .a-name[data-f="label_en"]`); if (els.length) els[els.length - 1].focus(); return; }
+    if (act === 'add') { m[si].items.push({ key: null, label_en: '', label_zh: '', hint_en: '', hint_zh: '', reading_label_en: '', reading_label_zh: '', reading_unit: '', active: true, first_only: false }); mark(); draw(); const els = $$(`.asec[data-s="${si}"] .arow .a-name[data-f="label_en"]`); if (els.length) els[els.length - 1].focus(); return; }
     if (act === 'del') { m[si].items.splice(ii, 1); }
     else if (act === 'up') { if (ii > 0) [m[si].items[ii - 1], m[si].items[ii]] = [m[si].items[ii], m[si].items[ii - 1]]; else if (si > 0) m[si - 1].items.push(m[si].items.splice(ii, 1)[0]); }
     else if (act === 'down') { const L = m[si].items.length; if (ii < L - 1) [m[si].items[ii + 1], m[si].items[ii]] = [m[si].items[ii], m[si].items[ii + 1]]; else if (si < m.length - 1) m[si + 1].items.unshift(m[si].items.splice(ii, 1)[0]); }
@@ -756,7 +763,7 @@ VIEWS.admin = async (_, tok) => {
     mark(); draw();
   });
   body.addEventListener('click', e => {
-    if (e.target.id === 'a-addsec') { M().push({ en: '', zh: '', items: [{ key: null, label_en: '', label_zh: '', hint_en: '', hint_zh: '', reading_label_en: '', reading_label_zh: '', reading_unit: '', active: true }] }); mark(); draw(); const els = $$('.a-secname[data-f="sec_en"]'); if (els.length) els[els.length - 1].focus(); }
+    if (e.target.id === 'a-addsec') { M().push({ en: '', zh: '', items: [{ key: null, label_en: '', label_zh: '', hint_en: '', hint_zh: '', reading_label_en: '', reading_label_zh: '', reading_unit: '', active: true, first_only: false }] }); mark(); draw(); const els = $$('.a-secname[data-f="sec_en"]'); if (els.length) els[els.length - 1].focus(); }
     if (e.target.id === 'a-save') saveAll();
   });
   async function saveAll() {
